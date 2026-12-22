@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -11,22 +9,48 @@ from typing import Any
 
 import aiohttp
 
-from .const import API_BASE, CLIENT_ID, SCOPE, TOKEN_URL
+from .const import API_BASE, CLIENT_ID, REDIRECT_URI, SCOPE, TOKEN_URL
 
 
 class WattsAuthError(Exception):
-    """Refresh token rejected; the user has to log in again."""
+    """Watts rejected the login; the user has to sign in again."""
 
 
 class WattsApiError(Exception):
     """Any other failure talking to the backend."""
 
 
-def jwt_claims(token: str) -> dict[str, Any]:
-    """Decode a JWT payload without verifying it (we only read our own user id)."""
-    payload = token.split(".")[1]
-    payload += "=" * (-len(payload) % 4)
-    return json.loads(base64.urlsafe_b64decode(payload))
+async def _request_tokens(
+    session: aiohttp.ClientSession, grant: dict[str, str]
+) -> tuple[str, float, str]:
+    """Keep response bodies and transport details out of HA error messages."""
+    try:
+        async with session.post(
+            TOKEN_URL,
+            data={"client_id": CLIENT_ID, "scope": SCOPE, **grant},
+            allow_redirects=False,
+        ) as resp:
+            if resp.status in (400, 401):
+                raise WattsAuthError(f"Watts sign-in rejected (HTTP {resp.status})")
+            if resp.status != 200:
+                raise WattsApiError(f"Watts token endpoint returned HTTP {resp.status}")
+            body = await resp.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError):
+        raise WattsApiError("Could not reach the Watts token endpoint") from None
+    except ValueError:
+        raise WattsApiError("Invalid Watts token response") from None
+
+    if not isinstance(body, dict):
+        raise WattsApiError("Invalid Watts token response")
+    access = body.get("access_token")
+    refresh = body.get("refresh_token") or grant.get("refresh_token")
+    if not isinstance(access, str) or not access or not isinstance(refresh, str) or not refresh:
+        raise WattsApiError("Missing Watts login tokens")
+    try:
+        expires_at = time.time() + int(body.get("expires_in", 3600))
+    except (ValueError, TypeError, OverflowError):
+        raise WattsApiError("Invalid Watts token lifetime") from None
+    return access, expires_at, refresh
 
 
 class WattsApi:
@@ -46,33 +70,35 @@ class WattsApi:
         self._lock = asyncio.Lock()
         self.user_id: str | None = None
 
+    @classmethod
+    async def async_from_code(
+        cls, session: aiohttp.ClientSession, code: str, verifier: str
+    ) -> WattsApi:
+        """Exchange a one-time code and use the issued access token for setup."""
+        access, expires_at, refresh = await _request_tokens(
+            session,
+            {
+                "grant_type": "authorization_code",
+                "redirect_uri": REDIRECT_URI,
+                "code": code,
+                "code_verifier": verifier,
+            },
+        )
+        api = cls(session, refresh)
+        api._access_token = access
+        api._expires_at = expires_at
+        return api
+
     async def _ensure_token(self) -> str:
         async with self._lock:
             if self._access_token and time.time() < self._expires_at - 120:
                 return self._access_token
-            try:
-                async with self._session.post(
-                    TOKEN_URL,
-                    data={
-                        "grant_type": "refresh_token",
-                        "client_id": CLIENT_ID,
-                        "refresh_token": self._refresh_token,
-                        "scope": SCOPE,
-                    },
-                ) as resp:
-                    body = await resp.json(content_type=None)
-                    if resp.status in (400, 401):
-                        raise WattsAuthError(body.get("error_description", body))
-                    if resp.status >= 400:
-                        raise WattsApiError(f"token endpoint {resp.status}: {body}")
-            except aiohttp.ClientError as err:
-                raise WattsApiError(str(err)) from err
-
-            self._access_token = body["access_token"]
-            self._expires_at = time.time() + int(body.get("expires_in", 3600))
+            self._access_token, self._expires_at, new_refresh = await _request_tokens(
+                self._session,
+                {"grant_type": "refresh_token", "refresh_token": self._refresh_token},
+            )
             # B2C rotates refresh tokens; losing the new one ends the session.
-            new_refresh = body.get("refresh_token")
-            if new_refresh and new_refresh != self._refresh_token:
+            if new_refresh != self._refresh_token:
                 self._refresh_token = new_refresh
                 if self._on_new_refresh_token:
                     await self._on_new_refresh_token(new_refresh)
@@ -103,10 +129,12 @@ class WattsApi:
                     if resp.status == 204:
                         return []
                     if resp.status >= 400:
-                        raise WattsApiError(f"{path} -> {resp.status}")
+                        raise WattsApiError(f"Watts API returned HTTP {resp.status}")
                     return await resp.json(content_type=None)
-            except aiohttp.ClientError as err:
-                raise WattsApiError(str(err)) from err
+            except (aiohttp.ClientError, TimeoutError):
+                raise WattsApiError("Could not reach the Watts API") from None
+            except ValueError:
+                raise WattsApiError("Invalid Watts API response") from None
         raise WattsAuthError("unreachable")  # loop always returns or raises
 
     async def async_user_id(self) -> str:

@@ -17,33 +17,31 @@ as an Integration.)
 Manually: copy `custom_components/novafos_watts` into your Home Assistant
 `config/custom_components/` and restart Home Assistant.
 
-## Get a refresh token
-
-Your Watts On app must already have the Novafos meter added.
-
-```bash
-python tools/login.py login
-```
-
-Open the printed URL, sign in, and copy the address of the final failed
-`msauth://` redirect back into the prompt. Copy the refresh token it prints.
-
-## Check your account (optional)
-
-```bash
-python tools/login.py probe
-```
-
-This reuses the saved token and prints your water meter and the raw consumption
-JSON. The API returns hourly intervals with
-short field names (`sd`, `ed`, `vol`, `mq`), and `vol` is in **m³** even though
-the device metadata says "liter". The `/recent` endpoint takes `?newerThan=`.
-
 ## Add the integration
 
-Settings > Devices & services > Add integration > "Novafos water (Watts On)".
-Paste the refresh token. Leave device IDs empty to auto-detect, or enter the id
-from the probe output. Keep the unit on m³ unless your numbers say otherwise.
+Add your Novafos meter in the Watts On app first. No Python script or public
+Home Assistant URL is needed.
+
+1. In a desktop browser, go to **Settings > Devices & services > Add integration**
+   and select **Novafos water (Watts On)**. Keep the setup form open.
+2. Right-click **Sign in with Watts On** and choose **Open link in Incognito
+   window** in Chrome, or copy the link into a private window. This can help
+   if a regular window shows **400 Bad Request** before sign-in.
+3. **Before signing in**, open Developer Tools in that window (`Cmd+Option+I`
+   on Mac or `Ctrl+Shift+I` on Windows/Linux). Select **Network** and enable
+   **Preserve log** so the requests stay visible while the page redirects.
+4. Sign in on the Watts page. Watts tries to open its mobile app, so the
+   browser may show an error or leave the sign-in URL in the address bar.
+   In **Network**, look for the final `msauth://` request and copy its full
+   **Request URL**. If it isn't listed, select the last redirect response
+   and copy the `msauth://` value under **Headers > Response Headers > Location**.
+5. Paste the full address into the original Home Assistant form. It should
+   contain `code=` and `state=`. Encoded addresses (`msauth%3A%2F%2F...`)
+   are accepted. A URL with `code_challenge` is the initial request, not
+   the result. Keep the redirect and network log private.
+6. Leave device IDs empty for automatic detection, or enter comma-separated
+   meter IDs. Keep the unit on m³ unless your numbers say otherwise. Watts
+   typically returns m³ even when the meter metadata says "liter".
 
 ## Sensors
 
@@ -75,5 +73,13 @@ than a year; month/year totals then cover only what it returned.
 
 Azure AD B2C rotates the refresh token on every refresh, and the integration
 saves the new one each time. It polls every 30 minutes, which keeps the sliding
-window open. Watts controls the maximum lifetime. If the token is rejected, Home
-Assistant starts a re-auth failure and you need to run `login.py` again.
+window open. Watts controls the maximum lifetime. If the token is rejected,
+follow Home Assistant's reauthentication prompt and repeat
+[steps 2–5](#add-the-integration) with the same Watts account. Use the new
+link in the form for each retry; a redirect from a previous attempt won't
+work. Existing meter settings and statistics are preserved.
+
+The refresh token is stored in the Home Assistant configuration entry, not in
+a separate file. The optional developer tool `tools/login.py` is not used by
+the integration. Unlike the setup form, it writes `probe_refresh_token.txt`
+and its `probe` command prints private account and consumption data.

@@ -3,29 +3,37 @@
     "step": {
       "user": {
         "title": "Novafos water (Watts On)",
-        "description": "Run tools/login.py to get a refresh token, then paste it here. Leave device IDs empty to auto-detect water meters.",
+        "description": "Link your Novafos meter in Watts On first. Keep this form open.\n\n1. Right-click [Sign in with Watts On]({login_url}) and open it in an **Incognito** or private window on your computer.\n2. Before signing in, open **Developer Tools > Network** and enable **Preserve log**.\n3. Sign in, then find the final `msauth://` redirect in Network. If it isn't listed, check the last redirect response's **Headers > Location**.\n4. Paste the full address with `code=` and `state=` below. Keep it private.",
         "data": {
-          "refresh_token": "Refresh token",
+          "redirect_url": "Full redirect address (msauth://...)"
+        }
+      },
+      "meters": {
+        "title": "Water meters",
+        "description": "Leave device IDs empty to detect your water meters automatically. Keep m³ unless your readings use litres.",
+        "data": {
           "device_ids": "Water device IDs (optional, comma separated)",
           "unit": "Unit the API reports"
         }
       },
       "reauth_confirm": {
         "title": "Log in to Watts again",
-        "description": "The saved Watts login no longer works. Run `python tools/login.py login`, then paste the new refresh token here.",
+        "description": "Use the same Watts account as before. Keep this form open.\n\n1. Right-click [Sign in with Watts On]({login_url}) and open it in an **Incognito** or private window on your computer.\n2. Before signing in, open **Developer Tools > Network** and enable **Preserve log**.\n3. Sign in, then find the final `msauth://` redirect in Network. If it isn't listed, check the last redirect response's **Headers > Location**.\n4. Paste the full address with `code=` and `state=` below. Keep it private.",
         "data": {
-          "refresh_token": "Refresh token"
+          "redirect_url": "Full redirect address (msauth://...)"
         }
       }
     },
     "error": {
-      "invalid_auth": "Refresh token rejected, log in again with tools/login.py",
-      "cannot_connect": "Could not reach the Watts backend",
+      "invalid_redirect": "Use the new link above and finish signing in. Paste the full redirect for this attempt, with code= and state=. A link with code_challenge is the sign-in request.",
+      "invalid_auth": "Watts rejected the sign-in. Use the new link above and paste the new redirect.",
+      "cannot_connect": "Could not connect to Watts. Try again later. If signing in, use the new link above.",
       "no_devices": "No water meter found. Enter the device ID manually.",
-      "wrong_account": "This token belongs to a different Watts account than the one configured"
+      "wrong_account": "Use the new link above to sign in with the original Watts account."
     },
     "abort": {
       "already_configured": "This Watts account is already configured",
+      "login_expired": "Your Watts session expired. Start setup again to sign in.",
       "reauth_successful": "Logged in again. The integration is reloading."
     }
   },
