@@ -61,3 +61,19 @@ def test_only_the_newest_series_counts_and_gaps_carry_over():
         (T0 + 5 * H, 7.0),
         (T0 + 6 * H, 8.0),
     ]
+
+
+def test_first_fetch_day():
+    from datetime import date
+
+    from custom_components.novafos_watts.calc import first_fetch_day
+
+    assert first_fetch_day(date(2027, 6, 1)) == date(2027, 1, 1)
+    assert first_fetch_day(date(2027, 1, 3)) == date(2026, 12, 24)
+
+
+def test_statistic_suffix():
+    from custom_components.novafos_watts.calc import statistic_suffix
+
+    assert statistic_suffix("12345") == "12345"
+    assert statistic_suffix("AB-12--cd_") == "ab_12_cd"

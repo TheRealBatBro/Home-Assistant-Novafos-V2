@@ -26,7 +26,14 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import VolumeConverter
 
 from .api import WattsApi, WattsApiError, WattsAuthError, ci_first
-from .calc import Summary, parse_utc, rebase_entity_statistics, summarize
+from .calc import (
+    Summary,
+    first_fetch_day,
+    parse_utc,
+    rebase_entity_statistics,
+    statistic_suffix,
+    summarize,
+)
 from .const import (
     CONF_DEVICE_IDS,
     CONF_REFRESH_TOKEN,
@@ -91,7 +98,7 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
 
     def statistic_id(self, device_id: str) -> str:
         first = device_id == self.device_ids[0]
-        return f"{STATISTICS_SOURCE}:water_consumption" + ("" if first else f"_{device_id}")
+        return f"{STATISTICS_SOURCE}:water_consumption" + ("" if first else f"_{statistic_suffix(device_id)}")
 
     async def _async_update_data(self) -> dict[str, Summary]:
         if self._state is None:
@@ -112,12 +119,13 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
 
         # Fetch from local midnight two days before the newest stored hour (so late
         # corrections are picked up and whole days are always replaced), or on the
-        # first run from the start of this year, which month/year totals need.
+        # first run from the start of this year (month/year totals), or a little earlier
+        # in early January (last 7 days).
         if hourly:
             newest = parse_utc(max(hourly))
             start = dt_util.start_of_local_day(dt_util.as_local(newest) - timedelta(days=2))
         else:
-            start = dt_util.start_of_local_day(dt_util.now().replace(month=1, day=1))
+            start = dt_util.start_of_local_day(first_fetch_day(dt_util.now().date()))
         parsed = list(
             filter(None, map(_parse_item, await self.api.async_consumptions(device_id, start)))
         )

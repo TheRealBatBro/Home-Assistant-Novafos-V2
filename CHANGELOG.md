@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.5.5
+## 0.5.5b1 (beta)
+- Show a separate message when Watts returns an error instead of a sign-in code.
+- Fix a second water meter whose ID has capitals or hyphens breaking the statistics import.
+- Fix "Last 7 days" on a fresh install in early January.
 - Sign in and reauthenticate from the Home Assistant setup form. Paste the Watts On app redirect instead of running a Python script or handling a refresh token. Existing entries need no changes.
 - Keep raw Watts error responses and request details out of integration error messages.
 

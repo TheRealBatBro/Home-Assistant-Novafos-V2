@@ -106,7 +106,7 @@ def login() -> None:
     )
     claims = jwt_claims(tokens.get("id_token") or tokens["access_token"])
     open(TOKEN_FILE, "w").write(tokens["refresh_token"])
-    print(f"\nRefresh token saved to {TOKEN_FILE} (paste its contents into Home Assistant).")
+    print(f"\nRefresh token saved to {TOKEN_FILE} (only used by the probe command).")
     print("\nUser id claims:", {k: claims.get(k) for k in ("sub", "oid", "userId")})
     print("refresh_token_expires_in:", tokens.get("refresh_token_expires_in"))
 

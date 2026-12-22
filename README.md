@@ -43,6 +43,10 @@ Home Assistant URL is needed.
    meter IDs. Keep the unit on m³ unless your numbers say otherwise. Watts
    typically returns m³ even when the meter metadata says "liter".
 
+If no meter is found automatically, you can look up the ID with the developer
+tool: run `python tools/login.py login` and then `python tools/login.py probe`.
+It prints your water devices. Delete `probe_refresh_token.txt` afterwards.
+
 ## Sensors
 
 The device is called "Novafos water", so the entity ids come out as

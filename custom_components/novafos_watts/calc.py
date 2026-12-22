@@ -1,6 +1,7 @@
 """Pure calculations over the stored hourly series (no Home Assistant imports)."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 
@@ -21,6 +22,16 @@ class Summary:
     recent_hours: list[tuple[datetime, float]] = field(default_factory=list)  # newest 48 h
     # (interval start, cumulative sum through the end of that hour), oldest first
     sums: list[tuple[datetime, float]] = field(default_factory=list)
+
+
+def first_fetch_day(today: date) -> date:
+    """Start of the year, but always far enough back for the last 7 days (data lags)."""
+    return min(date(today.year, 1, 1), today - timedelta(days=10))
+
+
+def statistic_suffix(device_id: str) -> str:
+    """Statistic ids only allow lowercase letters, digits and single underscores."""
+    return re.sub(r"[^a-z0-9]+", "_", device_id.lower()).strip("_")
 
 
 def parse_utc(stamp: str) -> datetime:

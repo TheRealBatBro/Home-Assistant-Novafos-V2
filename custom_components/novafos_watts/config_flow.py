@@ -47,6 +47,10 @@ class InvalidRedirect(ValueError):
     """The pasted address is not the callback for this sign-in attempt."""
 
 
+class LoginRejected(InvalidRedirect):
+    """Watts redirected back with an error instead of a code."""
+
+
 def _unwrap(value: str, separator: str) -> str:
     """Decode up to two outer layers, leaving escapes inside parameters intact."""
     for _ in range(2):
@@ -63,9 +67,10 @@ def _redirect_code(redirect: str, state: str) -> str:
         raise InvalidRedirect
     params = parse_qs(_unwrap(query, "=").partition("#")[0], keep_blank_values=True)
     codes = params.get("code", [])
+    if params.get("state") == [state] and "error" in params:
+        raise LoginRejected
     if (
         params.get("state") != [state]
-        or "error" in params
         or "code_challenge" in params
         or len(codes) != 1
         or not codes[0]
@@ -151,6 +156,8 @@ class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
                     async_get_clientsession(self.hass), code, self._verifier
                 )
                 user_id = await api.async_user_id()
+            except LoginRejected:
+                errors["base"] = "login_failed"
             except InvalidRedirect:
                 errors["redirect_url"] = "invalid_redirect"
             except WattsAuthError:

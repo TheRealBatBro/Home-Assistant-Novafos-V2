@@ -111,7 +111,6 @@ async def test_pasted_redirect_preserves_code(hass, session, encoding):
     "not a redirect",
     quote(REDIRECT_URI, safe="") + "&response_mode=query&state={state}&code_challenge=test",
     f"{REDIRECT_URI}?code=test-code&state=wrong",
-    f"{REDIRECT_URI}?error=denied&state={{state}}",
     "https://example.org/?code=test-code&state={state}",
     quote(f"{REDIRECT_URI}?code=test-code&state=wrong", safe=""),
     quote(f"{REDIRECT_URI}?code=test-code", safe=""),
@@ -205,3 +204,26 @@ async def test_refresh_rotation_and_transport_errors(session):
     save.assert_awaited_once_with("test-refresh")
     assert "private request details" not in str(exc.value)
     assert exc.value.__suppress_context__
+
+
+async def test_error_redirect_is_reported(hass, session):
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    state = _query(form)["state"][0]
+    retry = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"redirect_url": f"{REDIRECT_URI}?error=access_denied&state={state}"}
+    )
+    assert retry["errors"] == {"base": "login_failed"}
+    session.post.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [401, 503])
+async def test_meter_step_errors(hass, session, status):
+    session.get.side_effect = [_response({"id": "user-1"})] + [_response({}, status)] * 2
+    flow = hass.config_entries.flow
+    form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    meters = await _sign_in(hass, form)
+    result = await flow.async_configure(meters["flow_id"], {})
+    if status == 401:
+        assert result["reason"] == "login_expired"
+    else:
+        assert result["errors"] == {"base": "cannot_connect"}

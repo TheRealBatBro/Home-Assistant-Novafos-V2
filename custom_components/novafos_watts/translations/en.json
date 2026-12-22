@@ -27,6 +27,7 @@
     "error": {
       "invalid_redirect": "Use the new link above and finish signing in. Paste the full redirect for this attempt, with code= and state=. A link with code_challenge is the sign-in request.",
       "invalid_auth": "Watts rejected the sign-in. Use the new link above and paste the new redirect.",
+      "login_failed": "Watts did not complete the sign-in. Use the new link above and try again.",
       "cannot_connect": "Could not connect to Watts. Try again later. If signing in, use the new link above.",
       "no_devices": "No water meter found. Enter the device ID manually.",
       "wrong_account": "Use the new link above to sign in with the original Watts account."
