@@ -29,8 +29,11 @@ Home Assistant URL is needed.
 3. Watts redirects to its mobile app. It's normal for the browser to be unable
    to open it. Copy the **entire** `msauth://` address from the address bar
    (or the Network tab in browser developer tools) and paste it into the
-   Home Assistant setup form. Keep this address private: it contains a one-time
-   code. If you need to retry, use the new sign-in link in the form.
+   Home Assistant setup form. Look for `code=` and `state=` in the final
+   redirect. An address with `code_challenge` is the initial sign-in request,
+   not the result. Encoded redirects (`msauth%3A%2F%2F...`) are accepted.
+   Keep the address private: it contains a one-time code. If you need to
+   retry, use the new sign-in link in the form.
 4. Leave device IDs empty for automatic detection, or enter comma-separated
    meter IDs. Keep the unit on m³ unless your numbers say otherwise. Watts
    typically returns m³ even when the meter metadata says "liter".

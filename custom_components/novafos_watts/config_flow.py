@@ -43,20 +43,34 @@ METER_SCHEMA = vol.Schema(
 )
 
 
+class InvalidRedirect(ValueError):
+    """The pasted address is not the callback for this sign-in attempt."""
+
+
+def _unwrap(value: str, separator: str) -> str:
+    """Decode up to two outer layers, leaving escapes inside parameters intact."""
+    for _ in range(2):
+        if separator in value or "%" not in value:
+            break
+        value = unquote(value)
+    return value
+
+
 def _redirect_code(redirect: str, state: str) -> str:
     """Accept only the Watts callback for this sign-in attempt."""
-    target, _, query = redirect.strip().partition("?")
-    if unquote(target) != unquote(REDIRECT_URI):
-        raise WattsAuthError("Unexpected Watts redirect")
-    params = parse_qs(query.partition("#")[0], keep_blank_values=True)
+    target, _, query = _unwrap(redirect.strip(), "?").partition("?")
+    if unquote(target) not in (REDIRECT_URI, unquote(REDIRECT_URI)):
+        raise InvalidRedirect
+    params = parse_qs(_unwrap(query, "=").partition("#")[0], keep_blank_values=True)
     codes = params.get("code", [])
     if (
         params.get("state") != [state]
         or "error" in params
+        or "code_challenge" in params
         or len(codes) != 1
         or not codes[0]
     ):
-        raise WattsAuthError("Invalid Watts redirect")
+        raise InvalidRedirect
     return codes[0]
 
 
@@ -137,6 +151,8 @@ class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
                     async_get_clientsession(self.hass), code, self._verifier
                 )
                 user_id = await api.async_user_id()
+            except InvalidRedirect:
+                errors["redirect_url"] = "invalid_redirect"
             except WattsAuthError:
                 errors["base"] = "invalid_auth"
             except WattsApiError:

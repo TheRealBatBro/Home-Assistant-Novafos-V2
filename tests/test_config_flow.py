@@ -3,7 +3,7 @@ import base64
 import hashlib
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import aiohttp
 from homeassistant.config_entries import SOURCE_USER
@@ -85,11 +85,38 @@ async def test_sign_in_and_discover(hass, session, caplog):
         assert value not in caplog.text
 
 
+@pytest.mark.parametrize("encoding", ["plain", "full", "double", "target", "query"])
+async def test_pasted_redirect_preserves_code(hass, session, encoding):
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    code = "test+code/=%2F&part"
+    query = urlencode({"code": code, "state": _query(form)["state"][0]})
+    redirect = f"{REDIRECT_URI}?{query}"
+    if encoding == "full":
+        redirect = quote(redirect, safe="")
+    elif encoding == "double":
+        redirect = quote(quote(redirect, safe=""), safe="")
+    elif encoding == "target":
+        redirect = f"{quote(REDIRECT_URI, safe='')}?{query}"
+    elif encoding == "query":
+        redirect = f"{REDIRECT_URI}?{quote(query, safe='')}"
+
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"redirect_url": f"  {redirect}  "}
+    )
+    assert result["step_id"] == "meters"
+    assert session.post.call_args.kwargs["data"]["code"] == code
+
+
 @pytest.mark.parametrize("redirect", [
     "not a redirect",
+    quote(REDIRECT_URI, safe="") + "&response_mode=query&state={state}&code_challenge=test",
     f"{REDIRECT_URI}?code=test-code&state=wrong",
     f"{REDIRECT_URI}?error=denied&state={{state}}",
     "https://example.org/?code=test-code&state={state}",
+    quote(f"{REDIRECT_URI}?code=test-code&state=wrong", safe=""),
+    quote(f"{REDIRECT_URI}?code=test-code", safe=""),
+    quote(f"{REDIRECT_URI}?code=one&code=two&state={{state}}", safe="{}"),
+    quote("https://example.org/?code=test-code&state={state}", safe="{}"),
 ])
 async def test_invalid_redirect_restarts_sign_in(hass, session, redirect):
     form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -97,7 +124,7 @@ async def test_invalid_redirect_restarts_sign_in(hass, session, redirect):
     retry = await hass.config_entries.flow.async_configure(
         form["flow_id"], {"redirect_url": redirect.format(state=state)}
     )
-    assert retry["errors"] == {"base": "invalid_auth"}
+    assert retry["errors"] == {"redirect_url": "invalid_redirect"}
     assert _query(retry)["state"] != [state]
     assert _query(retry)["code_challenge"] != _query(form)["code_challenge"]
     session.post.assert_not_called()

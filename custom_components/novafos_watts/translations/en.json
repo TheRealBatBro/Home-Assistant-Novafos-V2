@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Novafos water (Watts On)",
-        "description": "[Sign in with Watts On]({login_url}) in a desktop browser. Your Novafos meter must already be linked in Watts On.\n\nWhen the browser cannot open the app, copy the entire `msauth://` address and paste it below. This is expected. Keep this address private.",
+        "description": "[Sign in with Watts On]({login_url}) in a desktop browser. Your Novafos meter must already be linked in Watts On.\n\nAfter signing in, the browser may fail to open the app. Paste the final `msauth://` address containing `code=` and `state=`. Encoded addresses are accepted. Keep this address private.",
         "data": {
           "redirect_url": "Full redirect address (msauth://...)"
         }
@@ -18,14 +18,15 @@
       },
       "reauth_confirm": {
         "title": "Log in to Watts again",
-        "description": "[Sign in with Watts On]({login_url}) in a desktop browser using the same account as before.\n\nWhen the browser cannot open the app, copy the entire `msauth://` address and paste it below. This is expected. Keep this address private.",
+        "description": "[Sign in with Watts On]({login_url}) in a desktop browser using the same account as before.\n\nAfter signing in, the browser may fail to open the app. Paste the final `msauth://` address containing `code=` and `state=`. Encoded addresses are accepted. Keep this address private.",
         "data": {
           "redirect_url": "Full redirect address (msauth://...)"
         }
       }
     },
     "error": {
-      "invalid_auth": "Could not verify the redirect. Use the new sign-in link above and paste the full address.",
+      "invalid_redirect": "Use the new link above and finish signing in. Paste the full redirect for this attempt, with code= and state=. A link with code_challenge is the sign-in request.",
+      "invalid_auth": "Watts rejected the sign-in. Use the new link above and paste the new redirect.",
       "cannot_connect": "Could not connect to Watts. Try again later. If signing in, use the new link above.",
       "no_devices": "No water meter found. Enter the device ID manually.",
       "wrong_account": "Use the new link above to sign in with the original Watts account."
