@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.5
 - Sign in and reauthenticate from the Home Assistant setup form. Paste the Watts On app redirect instead of running a Python script or handling a refresh token. Existing entries need no changes.
 - Keep raw Watts error responses and request details out of integration error messages.
 
