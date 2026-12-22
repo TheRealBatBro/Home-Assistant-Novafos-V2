@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5b3 (beta)
+- Once a day, fetch again from 1 January (at least 90 days back) to pick up very late data (#2).
+- Add a "Rebuild history" button that fetches the stored history again and rewrites the statistics.
+
 ## 0.5.5b2 (beta)
 - Fix missing days (#2): include estimated hours, refetch the last 30 days, and recalculate statistics when older hours arrive or change.
 - The stored history is refetched once after upgrading, which fills existing gaps.

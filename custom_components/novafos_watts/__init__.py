@@ -16,7 +16,7 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfVolume
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -28,7 +28,7 @@ from homeassistant.util.unit_conversion import VolumeConverter
 from .api import WattsApi, WattsApiError, WattsAuthError, ci_first
 from .calc import (
     Summary,
-    first_fetch_day,
+    fetch_day,
     merge_hours,
     parse_utc,
     rebase_entity_statistics,
@@ -54,13 +54,11 @@ except ImportError:
     _MEAN = {"has_mean": False}
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["sensor"]
+PLATFORMS = ["button", "sensor"]
 
 # The API uses short names (sd/ed/vol/mq); the long ones are fallbacks.
 START_KEYS = ("sd", "startDate", "start")
 VALUE_KEYS = ("vol", "volume", "value")
-# Late data can arrive weeks after the hour it belongs to.
-REFETCH_WINDOW = timedelta(days=30)
 # Raise to refetch the whole stored history once after an upgrade.
 FETCH_VERSION = 1
 
@@ -91,6 +89,7 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         self.factor = 0.001 if entry.data.get(CONF_UNIT) == UNIT_LITER else 1.0
         self._store = Store(hass, 1, f"{DOMAIN}_history_{entry.entry_id}")
         self._state: dict[str, Any] | None = None
+        self._rebuild: set[str] = set()  # devices whose history was asked to be rebuilt
 
         async def save_token(token: str) -> None:
             hass.config_entries.async_update_entry(
@@ -104,6 +103,13 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
     def statistic_id(self, device_id: str) -> str:
         first = device_id == self.device_ids[0]
         return f"{STATISTICS_SOURCE}:water_consumption" + ("" if first else f"_{statistic_suffix(device_id)}")
+
+    async def async_rebuild_history(self, device_id: str) -> None:
+        """Fetch the whole history again and rewrite all its statistics."""
+        self._rebuild.add(device_id)
+        await self.async_refresh()
+        if not self.last_update_success:
+            raise HomeAssistantError("Could not rebuild the history; see the log")
 
     async def _async_update_data(self) -> dict[str, Summary]:
         if self._state is None:
@@ -122,19 +128,22 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         dev = self._state.setdefault(device_id, {"hourly": {}, "imported": None})
         hourly: dict[str, float] = dev["hourly"]
 
-        # Refetch the last 30 days before the newest stored hour, so gaps that Watts
-        # fills late and corrected values are picked up. On the first run, fetch
-        # from the start of this year (month/year totals), or a little earlier in
-        # early January (last 7 days). After an upgrade, refetch everything once.
-        first = dt_util.start_of_local_day(first_fetch_day(dt_util.now().date()))
-        if not hourly:
-            start = first
-        elif dev.get("fetch_version") != FETCH_VERSION:
-            oldest = dt_util.as_local(parse_utc(min(hourly)))
-            start = min(first, dt_util.start_of_local_day(oldest))
-        else:
-            newest = dt_util.as_local(parse_utc(max(hourly)))
-            start = dt_util.start_of_local_day(newest - REFETCH_WINDOW)
+        # Every poll refetches the last 30 days, so gaps that Watts fills late and
+        # corrected values are picked up. Once a day it goes back to 1 January (at
+        # least 90 days) for very late data. An upgrade or the rebuild button
+        # fetches everything stored.
+        now = dt_util.now()
+        today = now.date()
+        rebuild = device_id in self._rebuild
+        full_due = dev.get("full_fetch") != today.isoformat()
+        day = fetch_day(
+            today,
+            dt_util.as_local(parse_utc(min(hourly))).date() if hourly else None,
+            dt_util.as_local(parse_utc(max(hourly))).date() if hourly else None,
+            rebuild or dev.get("fetch_version") != FETCH_VERSION,
+            full_due,
+        )
+        start = dt_util.start_of_local_day(day)
         parsed = list(
             filter(None, map(_parse_item, await self.api.async_consumptions(device_id, start)))
         )
@@ -146,6 +155,10 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
             )
         changed_from = merge_hours(hourly, [(_iso(begin), value) for begin, value in parsed])
         dev["fetch_version"] = FETCH_VERSION
+        dev["full_fetch"] = today.isoformat()
+        if rebuild:
+            self._rebuild.discard(device_id)
+            dev["imported"] = None  # write every row again, not only the changed ones
 
         summary = summarize(hourly, dt_util.now(), dt_util.DEFAULT_TIME_ZONE, self.factor)
         self._import_statistics(device_id, dev, summary, changed_from)

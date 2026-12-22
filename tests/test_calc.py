@@ -69,7 +69,7 @@ def test_first_fetch_day():
     from custom_components.novafos_watts.calc import first_fetch_day
 
     assert first_fetch_day(date(2027, 6, 1)) == date(2027, 1, 1)
-    assert first_fetch_day(date(2027, 1, 3)) == date(2026, 12, 24)
+    assert first_fetch_day(date(2027, 1, 3)) == date(2026, 10, 5)
 
 
 def test_statistic_suffix():
@@ -87,3 +87,15 @@ def test_merge_hours_reports_oldest_change():
     assert merge_hours(hourly, [(a, 1.0), (c, 1.0)]) is None
     assert merge_hours(hourly, [(c, 2.0), (b, 1.0)]) == parse_utc(b)
     assert hourly == {a: 1.0, b: 1.0, c: 2.0}
+
+
+def test_fetch_day():
+    from datetime import date
+
+    from custom_components.novafos_watts.calc import fetch_day
+
+    today, oldest, newest = date(2027, 6, 10), date(2025, 3, 1), date(2027, 6, 9)
+    assert fetch_day(today, None, None, False, False) == date(2027, 1, 1)
+    assert fetch_day(today, oldest, newest, False, False) == date(2027, 5, 10)
+    assert fetch_day(today, oldest, newest, False, True) == date(2027, 1, 1)
+    assert fetch_day(today, oldest, newest, True, False) == oldest

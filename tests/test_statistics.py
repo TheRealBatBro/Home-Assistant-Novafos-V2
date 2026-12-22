@@ -9,6 +9,7 @@ from homeassistant.components.recorder.models import (
     StatisticMetaData,
 )
 from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
     async_import_statistics,
     statistics_during_period,
 )
@@ -258,3 +259,23 @@ async def test_late_data_fills_a_gap(hass, hass_storage, mock_api, extra):
     # Rows from the first filled hour on are written again, with the gap included.
     assert [r["start"] for r in external] == [h.timestamp() for h in fake_hours()[24:]]
     assert abs(external[-1]["sum"] - HOURLY_VOLUME * len(fake_hours())) < EPS
+
+
+async def test_rebuild_button_rewrites_all_statistics(hass, mock_api):
+    await _setup(hass, _entry())
+    before = await _rows(hass, STAT_ID)
+    first = fake_hours()[0]
+    async_add_external_statistics(
+        hass,
+        StatisticMetaData(
+            has_sum=True, name=None, source=DOMAIN, statistic_id=STAT_ID,
+            unit_of_measurement="m\u00b3", unit_class="volume", mean_type=StatisticMeanType.NONE,
+        ),
+        [StatisticData(start=first, state=99.0, sum=99.0)],
+    )
+    assert (await _rows(hass, STAT_ID))[0]["sum"] == 99.0
+
+    button = er.async_get(hass).async_get_entity_id("button", DOMAIN, f"{DEVICE}_rebuild_history")
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    await hass.async_block_till_done()
+    assert await _rows(hass, STAT_ID) == before

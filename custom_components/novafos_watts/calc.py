@@ -24,9 +24,31 @@ class Summary:
     sums: list[tuple[datetime, float]] = field(default_factory=list)
 
 
+REFETCH_DAYS = 30  # every poll: this far before the newest stored hour
+FULL_FETCH_DAYS = 90  # once a day: at least this far back
+
+
 def first_fetch_day(today: date) -> date:
-    """Start of the year, but always far enough back for the last 7 days (data lags)."""
-    return min(date(today.year, 1, 1), today - timedelta(days=10))
+    """Start of the year (month/year totals), or 90 days back if that is earlier."""
+    return min(date(today.year, 1, 1), today - timedelta(days=FULL_FETCH_DAYS))
+
+
+def fetch_day(
+    today: date, oldest: date | None, newest: date | None, everything: bool, full_due: bool
+) -> date:
+    """First local day to ask the API for.
+
+    oldest and newest are the stored history (None when empty), everything asks for
+    all of it again (upgrade or rebuild) and full_due is the once-a-day full fetch.
+    """
+    full = first_fetch_day(today)
+    if oldest is None or newest is None:
+        return full
+    if everything:
+        return min(full, oldest)
+    if full_due:
+        return full
+    return newest - timedelta(days=REFETCH_DAYS)
 
 
 def statistic_suffix(device_id: str) -> str:
