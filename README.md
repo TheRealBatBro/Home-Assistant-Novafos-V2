@@ -47,6 +47,10 @@ If no meter is found automatically, you can look up the ID with the developer
 tool: run `python tools/login.py login` and then `python tools/login.py probe`.
 It prints your water devices. Delete `probe_refresh_token.txt` afterwards.
 
+To report a day with missing data, run `python tools/login.py dump 2026-12-04`
+(with your date) after `login`. It prints only that day's water records, with
+identifying fields removed. Look through the output before you share it.
+
 ## Sensors
 
 The device is called "Novafos water", so the entity ids come out as

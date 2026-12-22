@@ -4,6 +4,7 @@
 Usage:
     python login.py login            # interactive: prints a URL, you paste the redirect back
     python login.py probe [refresh]  # dump raw JSON for water; reuses the saved token
+    python login.py dump YYYY-MM-DD  # one day's raw water records, safe to share
 
 The B2C app registration only allows the app's own msauth:// redirect, so the
 browser may not show the final address. In a private window, open Developer
@@ -169,6 +170,80 @@ def probe(refresh_token: str) -> None:
             print(text[:3000] + ("\n... (truncated)" if len(text) > 3000 else ""))
 
 
+# Field names that could identify the account, meter or home.
+PRIVATE = ("id", "number", "serial", "address", "customer", "name", "email", "phone")
+
+
+def redact(value):
+    """Blank identifying fields, keep the structure and the measurements."""
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        k: "<removed>" if k.lower().endswith(PRIVATE) else redact(v) for k, v in value.items()
+    }
+
+
+def only_day(data, day: datetime.date):
+    """Drop timed records of other (local) days; keep everything else as it is."""
+    if isinstance(data, dict):
+        return {k: only_day(v, day) for k, v in data.items()}
+    if not isinstance(data, list):
+        return data
+    kept = []
+    for item in data:
+        stamp = ci(item, "sd", "startDate", "start") if isinstance(item, dict) else None
+        if stamp:
+            start = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+            if start.astimezone().date() != day:
+                continue
+        kept.append(only_day(item, day))
+    return kept
+
+
+def dump(day_text: str) -> None:
+    day = datetime.date.fromisoformat(day_text)
+    with open(TOKEN_FILE) as file:
+        refresh_token = file.read().strip()
+    tokens = post_form(
+        f"{BASE}/token",
+        {
+            "grant_type": "refresh_token",
+            "client_id": CLIENT_ID,
+            "refresh_token": refresh_token,
+            "scope": SCOPE,
+        },
+    )
+    with open(TOKEN_FILE, "w") as file:
+        file.write(tokens["refresh_token"])
+    access = tokens["access_token"]
+
+    me = get_json("users/api/v3/User", access)
+    user_id = ci(me, "id", "userId") if isinstance(me, dict) else None
+    if not user_id:
+        sys.exit("Could not read the Watts user.")
+    locations = get_json(f"installations/api/v3/users/{user_id}/locations", access, quiet=True)
+    if isinstance(locations, dict):
+        locations = ci(locations, "locations", "items", "data")
+    water = []
+    for loc in locations or []:
+        loc_id = ci(loc, "id", "locationId")
+        detail = get_json(f"provisioning/api/v1/locations/{loc_id}", access, quiet=True) or {}
+        for dev in ci(detail, "devices") or []:
+            if "water" in str(ci(dev, "utilityType") or "").lower():
+                water.append(str(ci(dev, "deviceId", "id")))
+    if not water:
+        sys.exit("No water meter found.")
+
+    # Start a day early: the API takes UTC and the day is local.
+    since = f"{day - datetime.timedelta(days=1)}T00:00:00Z"
+    for number, device in enumerate(water, 1):
+        data = get_json(f"water/api/consumptions/{device}", access, {"startDate": since})
+        print(f"== water meter {number}, {day}")
+        print(json.dumps(redact(only_day(data, day)), indent=2))
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "login":
         login()
@@ -180,6 +255,10 @@ if __name__ == "__main__":
             probe(open(TOKEN_FILE).read().strip())
         else:
             sys.exit(f"No {TOKEN_FILE} here. Run 'login' first, or pass a token.")
+    elif sys.argv[1:2] == ["dump"] and len(sys.argv) == 3:
+        if not os.path.exists(TOKEN_FILE):
+            sys.exit(f"No {TOKEN_FILE} here. Run 'login' first.")
+        dump(sys.argv[2])
     else:
         print(f"Unrecognised arguments: {sys.argv[1:]}\n")
         sys.exit(__doc__)
