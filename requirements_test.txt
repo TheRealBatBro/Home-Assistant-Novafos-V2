@@ -1,1 +1,3 @@
-pytest-homeassistant-custom-component
+pytest-homeassistant-custom-component==0.13.375
+# Newer releases drop an API the Home Assistant test plugin patches; keep HA's own pin.
+habluetooth==7.1.2
