@@ -68,9 +68,10 @@ The hour-by-hour history is imported only into that external statistic. Use it f
 Versions before 0.5.0 wrote the external statistic as `novafos_water:water_consumption`, the id the older, separate Novafos integration (domain `novafos_water`) also uses. If a dashboard should show this integration's data, switch it to `novafos_watts:water_consumption`. When the Energy dashboard still uses the old id and the older integration isn't set up, Home Assistant shows a repair issue saying so.
 
 On the first run the integration fetches hourly data from 1 January of this
-year and imports it as statistics. After that it refetches the last two days on
-each poll, so late corrections are picked up. Only intervals marked `measured`
-are used. If the log warns that history is truncated, the API returned less
+year and imports it as statistics. After that it refetches the last 30 days on
+each poll, so data that Watts delivers or corrects late is picked up and the
+statistics are recalculated from that hour. Estimated values are included, like
+in the Watts On app. If the log warns that history is truncated, the API returned less
 than a year; month/year totals then cover only what it returned.
 
 ## Session lifetime

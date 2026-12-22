@@ -77,3 +77,13 @@ def test_statistic_suffix():
 
     assert statistic_suffix("12345") == "12345"
     assert statistic_suffix("AB-12--cd_") == "ab_12_cd"
+
+
+def test_merge_hours_reports_oldest_change():
+    from custom_components.novafos_watts.calc import merge_hours, parse_utc
+
+    a, b, c = "2026-12-03T10:00:00Z", "2026-12-03T11:00:00Z", "2026-12-03T12:00:00Z"
+    hourly = {a: 1.0, c: 1.0}
+    assert merge_hours(hourly, [(a, 1.0), (c, 1.0)]) is None
+    assert merge_hours(hourly, [(c, 2.0), (b, 1.0)]) == parse_utc(b)
+    assert hourly == {a: 1.0, b: 1.0, c: 2.0}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5b2 (beta)
+- Fix missing days (#2): include estimated hours, refetch the last 30 days, and recalculate statistics when older hours arrive or change.
+- The stored history is refetched once after upgrading, which fills existing gaps.
+
 ## 0.5.5b1 (beta)
 - Show a separate message when Watts returns an error instead of a sign-in code.
 - Fix a second water meter whose ID has capitals or hyphens breaking the statistics import.

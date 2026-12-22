@@ -29,6 +29,7 @@ from .api import WattsApi, WattsApiError, WattsAuthError, ci_first
 from .calc import (
     Summary,
     first_fetch_day,
+    merge_hours,
     parse_utc,
     rebase_entity_statistics,
     statistic_suffix,
@@ -58,7 +59,10 @@ PLATFORMS = ["sensor"]
 # The API uses short names (sd/ed/vol/mq); the long ones are fallbacks.
 START_KEYS = ("sd", "startDate", "start")
 VALUE_KEYS = ("vol", "volume", "value")
-QUALITY_KEYS = ("mq", "measuredQuality")
+# Late data can arrive weeks after the hour it belongs to.
+REFETCH_WINDOW = timedelta(days=30)
+# Raise to refetch the whole stored history once after an upgrade.
+FETCH_VERSION = 1
 
 
 def _iso(moment: datetime) -> str:
@@ -66,13 +70,14 @@ def _iso(moment: datetime) -> str:
 
 
 def _parse_item(item: dict[str, Any]) -> tuple[datetime, float] | None:
-    """Return (interval start, volume) for a final, measured record, else None."""
+    """Return (interval start, volume) for a record with data, else None.
+
+    Estimated values count too (the Watts On app includes them in its totals);
+    a later final value for the same hour replaces them.
+    """
     value = ci_first(item, *VALUE_KEYS)
     stamp = ci_first(item, *START_KEYS)
     if not isinstance(value, (int, float)) or value < 0 or not stamp:  # -1 means "no data"
-        return None
-    quality = ci_first(item, *QUALITY_KEYS)
-    if quality is not None and str(quality).lower() != "measured":
         return None
     start = dt_util.parse_datetime(str(stamp))
     return (dt_util.as_utc(start), float(value)) if start else None
@@ -117,15 +122,19 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         dev = self._state.setdefault(device_id, {"hourly": {}, "imported": None})
         hourly: dict[str, float] = dev["hourly"]
 
-        # Fetch from local midnight two days before the newest stored hour (so late
-        # corrections are picked up and whole days are always replaced), or on the
-        # first run from the start of this year (month/year totals), or a little earlier
-        # in early January (last 7 days).
-        if hourly:
-            newest = parse_utc(max(hourly))
-            start = dt_util.start_of_local_day(dt_util.as_local(newest) - timedelta(days=2))
+        # Refetch the last 30 days before the newest stored hour, so gaps that Watts
+        # fills late and corrected values are picked up. On the first run, fetch
+        # from the start of this year (month/year totals), or a little earlier in
+        # early January (last 7 days). After an upgrade, refetch everything once.
+        first = dt_util.start_of_local_day(first_fetch_day(dt_util.now().date()))
+        if not hourly:
+            start = first
+        elif dev.get("fetch_version") != FETCH_VERSION:
+            oldest = dt_util.as_local(parse_utc(min(hourly)))
+            start = min(first, dt_util.start_of_local_day(oldest))
         else:
-            start = dt_util.start_of_local_day(first_fetch_day(dt_util.now().date()))
+            newest = dt_util.as_local(parse_utc(max(hourly)))
+            start = dt_util.start_of_local_day(newest - REFETCH_WINDOW)
         parsed = list(
             filter(None, map(_parse_item, await self.api.async_consumptions(device_id, start)))
         )
@@ -135,24 +144,38 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
                 start,
                 min(p[0] for p in parsed),
             )
-        for begin, value in parsed:
-            hourly[_iso(begin)] = value
+        changed_from = merge_hours(hourly, [(_iso(begin), value) for begin, value in parsed])
+        dev["fetch_version"] = FETCH_VERSION
 
         summary = summarize(hourly, dt_util.now(), dt_util.DEFAULT_TIME_ZONE, self.factor)
-        self._import_statistics(device_id, dev, summary)
+        self._import_statistics(device_id, dev, summary, changed_from)
         return summary
 
     @staticmethod
-    def _rows(summary: Summary, imported: str | None) -> list[StatisticData]:
-        """Hourly rows; sums are cumulative since the first hour. Re-sends 3 days of overlap."""
+    def _rows(
+        summary: Summary, imported: str | None, changed_from: datetime | None
+    ) -> list[StatisticData]:
+        """Hourly rows; sums are cumulative since the first hour.
+
+        Re-sends 3 days of overlap, and everything from the oldest added or changed
+        hour, because that shifts every later sum.
+        """
         cutoff = parse_utc(imported) - timedelta(days=3) if imported else None
+        if cutoff and changed_from:
+            cutoff = min(cutoff, changed_from)
         return [
             StatisticData(start=start, state=total, sum=total)
             for start, total in summary.sums
             if cutoff is None or start >= cutoff
         ]
 
-    def _import_statistics(self, device_id: str, dev: dict[str, Any], summary: Summary) -> None:
+    def _import_statistics(
+        self,
+        device_id: str,
+        dev: dict[str, Any],
+        summary: Summary,
+        changed_from: datetime | None,
+    ) -> None:
         """Hourly history for the Energy dashboard, as a statistic of our own."""
         if not summary.sums:
             return
@@ -171,7 +194,7 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
             unit_class="volume",
             **_MEAN,
         )
-        async_add_external_statistics(self.hass, metadata, self._rows(summary, dev["imported"]))
+        async_add_external_statistics(self.hass, metadata, self._rows(summary, dev["imported"], changed_from))
         dev["imported"] = _iso(summary.sums[-1][0])
 
     async def async_repair_entity_statistics(self, device_id: str) -> bool:

@@ -74,6 +74,13 @@ def summarize(hourly: dict[str, float], now: datetime, tz: tzinfo, factor: float
     )
 
 
+def merge_hours(hourly: dict[str, float], fetched: list[tuple[str, float]]) -> datetime | None:
+    """Store fetched {UTC iso: volume}; return the oldest hour that is new or changed."""
+    changed = [stamp for stamp, value in fetched if hourly.get(stamp) != value]
+    hourly.update(fetched)
+    return parse_utc(min(changed)) if changed else None
+
+
 def hour_of(moment: datetime) -> datetime:
     return moment.replace(minute=0, second=0, microsecond=0)
 

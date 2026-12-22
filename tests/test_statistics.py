@@ -242,3 +242,19 @@ async def test_no_issue_when_the_older_integration_owns_the_old_id(hass, mock_ap
     await _energy_uses(hass, SHARED_ID)
     await _setup(hass, _entry())
     assert ir.async_get(hass).async_get_issue(*LEGACY_ISSUE) is None
+
+
+@pytest.mark.parametrize("extra", [{}, {"fetch_version": 1}])
+async def test_late_data_fills_a_gap(hass, hass_storage, mock_api, extra):
+    """Issue #2: hours older than the newest stored ones arrive later."""
+    entry = _entry()
+    _stored(hass_storage, entry, statistic_id=STAT_ID, **extra)
+    hourly = hass_storage[_store_key(entry)]["data"][DEVICE]["hourly"]
+    for hour in fake_hours()[24:120]:
+        del hourly[_iso(hour)]
+    await _setup(hass, entry)
+
+    external = await _rows(hass, STAT_ID)
+    # Rows from the first filled hour on are written again, with the gap included.
+    assert [r["start"] for r in external] == [h.timestamp() for h in fake_hours()[24:]]
+    assert abs(external[-1]["sum"] - HOURLY_VOLUME * len(fake_hours())) < EPS
