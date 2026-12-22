@@ -64,9 +64,7 @@ def get_json(path: str, token: str, params: dict | None = None, quiet: bool = Fa
             return json.load(resp)
     except urllib.error.HTTPError as err:
         if not quiet:
-            print(f"!! {path} -> HTTP {err.code}")
-            print("   www-authenticate:", err.headers.get("WWW-Authenticate"))
-            print("   body:", err.read().decode(errors="replace")[:500])
+            print(f"!! Watts API returned HTTP {err.code}")
         return None
 
 

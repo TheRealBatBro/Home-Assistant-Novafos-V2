@@ -1,55 +1,110 @@
-"""Config flow: paste a refresh token from tools/login.py."""
+"""Sign in to Watts On using the mobile app redirect and PKCE."""
 from __future__ import annotations
 
+import base64
+import hashlib
+import secrets
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlencode
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import WattsApi, WattsApiError, WattsAuthError
 from .const import (
+    AUTHORIZE_URL,
+    CLIENT_ID,
     CONF_DEVICE_IDS,
     CONF_REFRESH_TOKEN,
     CONF_UNIT,
     CONF_USER_ID,
     DOMAIN,
+    REDIRECT_URI,
+    SCOPE,
     UNIT_LITER,
     UNIT_M3,
 )
 
-SCHEMA = vol.Schema(
+LOGIN_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_REFRESH_TOKEN): str,
+        vol.Required("redirect_url"): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
+    }
+)
+METER_SCHEMA = vol.Schema(
+    {
         vol.Optional(CONF_DEVICE_IDS, default=""): str,
         vol.Required(CONF_UNIT, default=UNIT_M3): vol.In([UNIT_M3, UNIT_LITER]),
     }
 )
-REAUTH_SCHEMA = vol.Schema({vol.Required(CONF_REFRESH_TOKEN): str})
+
+
+def _redirect_code(redirect: str, state: str) -> str:
+    """Accept only the Watts callback for this sign-in attempt."""
+    target, _, query = redirect.strip().partition("?")
+    if unquote(target) != unquote(REDIRECT_URI):
+        raise WattsAuthError("Unexpected Watts redirect")
+    params = parse_qs(query.partition("#")[0], keep_blank_values=True)
+    codes = params.get("code", [])
+    if (
+        params.get("state") != [state]
+        or "error" in params
+        or len(codes) != 1
+        or not codes[0]
+    ):
+        raise WattsAuthError("Invalid Watts redirect")
+    return codes[0]
 
 
 class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    _login_state: str
+    _verifier: str
+    _api: WattsApi
+
+    def _login_url(self) -> str:
+        self._login_state = secrets.token_urlsafe(32)
+        self._verifier = secrets.token_urlsafe(48)
+        digest = hashlib.sha256(self._verifier.encode()).digest()
+        query = urlencode(
+            {
+                "client_id": CLIENT_ID,
+                "response_type": "code",
+                "redirect_uri": REDIRECT_URI,
+                "response_mode": "query",
+                "scope": SCOPE,
+                "state": self._login_state,
+                "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+                "code_challenge_method": "S256",
+            }
+        )
+        return f"{AUTHORIZE_URL}?{query}"
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._async_login("user", user_input)
+
+    async def async_step_meters(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            api = WattsApi(async_get_clientsession(self.hass), user_input[CONF_REFRESH_TOKEN].strip())
+            api = self._api
             try:
                 manual = [d.strip() for d in user_input[CONF_DEVICE_IDS].split(",") if d.strip()]
-                await api.async_user_id()
                 devices = manual or list(await api.async_water_devices())
             except WattsAuthError:
-                errors["base"] = "invalid_auth"
+                return self.async_abort(reason="login_expired")
             except WattsApiError:
                 errors["base"] = "cannot_connect"
             else:
                 if not devices:
                     errors["base"] = "no_devices"
                 else:
-                    await self.async_set_unique_id(api.user_id)
-                    self._abort_if_unique_id_configured()
                     return self.async_create_entry(
                         title="Novafos water",
                         data={
@@ -60,7 +115,7 @@ class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_UNIT: user_input[CONF_UNIT],
                         },
                     )
-        return self.async_show_form(step_id="user", data_schema=SCHEMA, errors=errors)
+        return self.async_show_form(step_id="meters", data_schema=METER_SCHEMA, errors=errors)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """Started by Home Assistant when the saved login stops working."""
@@ -69,17 +124,30 @@ class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        return await self._async_login("reauth_confirm", user_input)
+
+    async def _async_login(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        entry = self._get_reauth_entry()
         if user_input is not None:
-            api = WattsApi(async_get_clientsession(self.hass), user_input[CONF_REFRESH_TOKEN].strip())
             try:
+                code = _redirect_code(user_input["redirect_url"], self._login_state)
+                api = await WattsApi.async_from_code(
+                    async_get_clientsession(self.hass), code, self._verifier
+                )
                 user_id = await api.async_user_id()
             except WattsAuthError:
                 errors["base"] = "invalid_auth"
             except WattsApiError:
                 errors["base"] = "cannot_connect"
             else:
+                if step_id == "user":
+                    await self.async_set_unique_id(user_id)
+                    self._abort_if_unique_id_configured()
+                    self._api = api
+                    return await self.async_step_meters()
+                entry = self._get_reauth_entry()
                 if entry.unique_id and user_id != entry.unique_id:
                     errors["base"] = "wrong_account"
                 else:
@@ -87,5 +155,8 @@ class NovafosWattsConfigFlow(ConfigFlow, domain=DOMAIN):
                         entry, data_updates={CONF_REFRESH_TOKEN: api.refresh_token}
                     )
         return self.async_show_form(
-            step_id="reauth_confirm", data_schema=REAUTH_SCHEMA, errors=errors
+            step_id=step_id,
+            data_schema=LOGIN_SCHEMA,
+            description_placeholders={"login_url": self._login_url()},
+            errors=errors,
         )
