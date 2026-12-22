@@ -6,8 +6,9 @@ Usage:
     python login.py probe [refresh]  # dump raw JSON for water; reuses the saved token
 
 The B2C app registration only allows the app's own msauth:// redirect, so the
-browser will end on a page it cannot open. Copy the full address of that
-failed redirect (it contains code=...) and paste it here.
+browser may not show the final address. In a private window, open Developer
+Tools > Network and enable Preserve log before signing in. Copy the full
+msauth:// redirect (it contains code=...) and paste it here.
 """
 import base64
 import datetime
@@ -83,10 +84,11 @@ def login() -> None:
             "code_challenge_method": "S256",
         }
     )
-    print("1. Open this URL in a browser and sign in with your Watts account:\n")
+    print("1. Open this URL in an Incognito or private browser window:\n")
     print(f"{BASE}/authorize?{query}\n")
-    print("2. The browser will fail to open an msauth:// link at the end.")
-    print("   Copy that full address (from the address bar or dev tools > Network).\n")
+    print("2. Open Developer Tools > Network, enable Preserve log, then sign in.")
+    print("   Copy the full final msauth:// URL with code= and state= from Network.")
+    print("   If missing, check the last redirect's Response Headers > Location.\n")
     redirected = input("3. Paste it here: ").strip()
     code = urllib.parse.parse_qs(urllib.parse.urlparse(redirected).query).get("code")
     if not code:

@@ -23,18 +23,23 @@ Add your Novafos meter in the Watts On app first. No Python script or public
 Home Assistant URL is needed.
 
 1. In a desktop browser, go to **Settings > Devices & services > Add integration**
-   and select **Novafos water (Watts On)**.
-2. Open **Sign in with Watts On** in a new tab and sign in on the Watts page.
-   Home Assistant never needs your Watts password.
-3. Watts redirects to its mobile app. It's normal for the browser to be unable
-   to open it. Copy the **entire** `msauth://` address from the address bar
-   (or the Network tab in browser developer tools) and paste it into the
-   Home Assistant setup form. Look for `code=` and `state=` in the final
-   redirect. An address with `code_challenge` is the initial sign-in request,
-   not the result. Encoded redirects (`msauth%3A%2F%2F...`) are accepted.
-   Keep the address private: it contains a one-time code. If you need to
-   retry, use the new sign-in link in the form.
-4. Leave device IDs empty for automatic detection, or enter comma-separated
+   and select **Novafos water (Watts On)**. Keep the setup form open.
+2. Right-click **Sign in with Watts On** and choose **Open link in Incognito
+   window** in Chrome, or copy the link into a private window. This can help
+   if a regular window shows **400 Bad Request** before sign-in.
+3. **Before signing in**, open Developer Tools in that window (`Cmd+Option+I`
+   on Mac or `Ctrl+Shift+I` on Windows/Linux). Select **Network** and enable
+   **Preserve log** so the requests stay visible while the page redirects.
+4. Sign in on the Watts page. Watts tries to open its mobile app, so the
+   browser may show an error or leave the sign-in URL in the address bar.
+   In **Network**, look for the final `msauth://` request and copy its full
+   **Request URL**. If it isn't listed, select the last redirect response
+   and copy the `msauth://` value under **Headers > Response Headers > Location**.
+5. Paste the full address into the original Home Assistant form. It should
+   contain `code=` and `state=`. Encoded addresses (`msauth%3A%2F%2F...`)
+   are accepted. A URL with `code_challenge` is the initial request, not
+   the result. Keep the redirect and network log private.
+6. Leave device IDs empty for automatic detection, or enter comma-separated
    meter IDs. Keep the unit on m³ unless your numbers say otherwise. Watts
    typically returns m³ even when the meter metadata says "liter".
 
@@ -69,8 +74,10 @@ than a year; month/year totals then cover only what it returned.
 Azure AD B2C rotates the refresh token on every refresh, and the integration
 saves the new one each time. It polls every 30 minutes, which keeps the sliding
 window open. Watts controls the maximum lifetime. If the token is rejected,
-follow Home Assistant's reauthentication prompt and sign in with the same
-Watts account. Existing meter settings and statistics are preserved.
+follow Home Assistant's reauthentication prompt and repeat
+[steps 2–5](#add-the-integration) with the same Watts account. Use the new
+link in the form for each retry; a redirect from a previous attempt won't
+work. Existing meter settings and statistics are preserved.
 
 The refresh token is stored in the Home Assistant configuration entry, not in
 a separate file. The optional developer tool `tools/login.py` is not used by

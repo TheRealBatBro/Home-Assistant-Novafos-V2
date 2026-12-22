@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Novafos water (Watts On)",
-        "description": "[Sign in with Watts On]({login_url}) in a desktop browser. Your Novafos meter must already be linked in Watts On.\n\nAfter signing in, the browser may fail to open the app. Paste the final `msauth://` address containing `code=` and `state=`. Encoded addresses are accepted. Keep this address private.",
+        "description": "Link your Novafos meter in Watts On first. Keep this form open.\n\n1. Right-click [Sign in with Watts On]({login_url}) and open it in an **Incognito** or private window on your computer.\n2. Before signing in, open **Developer Tools > Network** and enable **Preserve log**.\n3. Sign in, then find the final `msauth://` redirect in Network. If it isn't listed, check the last redirect response's **Headers > Location**.\n4. Paste the full address with `code=` and `state=` below. Keep it private.",
         "data": {
           "redirect_url": "Full redirect address (msauth://...)"
         }
@@ -18,7 +18,7 @@
       },
       "reauth_confirm": {
         "title": "Log in to Watts again",
-        "description": "[Sign in with Watts On]({login_url}) in a desktop browser using the same account as before.\n\nAfter signing in, the browser may fail to open the app. Paste the final `msauth://` address containing `code=` and `state=`. Encoded addresses are accepted. Keep this address private.",
+        "description": "Use the same Watts account as before. Keep this form open.\n\n1. Right-click [Sign in with Watts On]({login_url}) and open it in an **Incognito** or private window on your computer.\n2. Before signing in, open **Developer Tools > Network** and enable **Preserve log**.\n3. Sign in, then find the final `msauth://` redirect in Network. If it isn't listed, check the last redirect response's **Headers > Location**.\n4. Paste the full address with `code=` and `state=` below. Keep it private.",
         "data": {
           "redirect_url": "Full redirect address (msauth://...)"
         }
