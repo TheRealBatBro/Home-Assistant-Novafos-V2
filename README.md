@@ -159,6 +159,21 @@ removed, but look through it before you share it.
 
 ---
 
+## 🗓️ Version history
+
+| Version | What changed |
+|---|---|
+| **0.5.5** (beta) | Sign in from the setup form, fixes for missing days, **Rebuild history** button |
+| **0.5.2 – 0.5.4** | Added to HACS; no code changes |
+| **0.5.0 – 0.5.1** | Fixed negative statistics; history moved to `novafos_watts:water_consumption` |
+| **0.4** | `daily` and `hourly` attributes, log in again from Home Assistant |
+| **0.2 – 0.3** | Sensors, hourly history for the Energy dashboard, icon |
+| **0.1** | First draft |
+
+Full details are in the [changelog](CHANGELOG.md).
+
+---
+
 ## 🇩🇰 Kort på dansk
 
 Uofficiel integration, der viser dit **Novafos-vandforbrug** i Home Assistant via
