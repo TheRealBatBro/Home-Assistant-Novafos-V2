@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+- Stable release of 0.5.5b1–b3: sign in from the setup form, fixes for missing days (#2) and a "Rebuild history" button.
+- Releases now include a zip file, so HACS can count downloads.
+
 ## 0.5.5b3 (beta)
 - Once a day, fetch again from 1 January (at least 90 days back) to pick up very late data (#2).
 - Add a "Rebuild history" button that fetches the stored history again and rewrites the statistics.

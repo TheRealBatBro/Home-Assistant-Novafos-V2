@@ -12,12 +12,6 @@ Assistant only needs a Watts login. No MitID is needed after the first login.
 > **Unofficial integration**, not made or supported by Novafos or Watts. It uses
 > the same API as the Watts On app, so it can break if Watts changes it.
 
-> [!NOTE]
-> This page describes the beta **0.5.5b3**. Signing in from the setup form, the
-> **Rebuild history** button, the fixes for missing days and the `dump` command
-> are not in the stable 0.5.4. To try the beta, open the integration in HACS,
-> choose **⋮ > Redownload** and pick `v0.5.5b3`. See [CHANGELOG.md](CHANGELOG.md).
-
 ---
 
 ## ✨ What you get
@@ -163,7 +157,7 @@ removed, but look through it before you share it.
 
 | Version | What changed |
 |---|---|
-| **0.5.5** (beta) | Sign in from the setup form, fixes for missing days, **Rebuild history** button |
+| **0.5.5** | Sign in from the setup form, fixes for missing days, **Rebuild history** button |
 | **0.5.2 – 0.5.4** | Added to HACS; no code changes |
 | **0.5.0 – 0.5.1** | Fixed negative statistics; history moved to `novafos_watts:water_consumption` |
 | **0.4** | `daily` and `hourly` attributes, log in again from Home Assistant |
