@@ -174,6 +174,15 @@ Full details are in the [changelog](CHANGELOG.md).
 
 ---
 
+## 🙏 Thanks
+
+The new versions are better thanks to these users:
+
+- **[@vasililiev](https://github.com/vasililiev)** moved sign-in into the Home Assistant setup form, so no script or refresh token is needed ([#3](https://github.com/TheRealBatBro/Home-Assistant-Novafos-V2/pull/3)).
+- **[@elprebse](https://github.com/elprebse)** reported the missing days, with a thorough analysis of the cause, which led to the fixes in 0.5.5 ([#2](https://github.com/TheRealBatBro/Home-Assistant-Novafos-V2/issues/2)).
+
+---
+
 ## 🇩🇰 Kort på dansk
 
 Uofficiel integration, der viser dit **Novafos-vandforbrug** i Home Assistant via
