@@ -34,6 +34,12 @@ jobs:
             exit 1
           fi
 
+      # HACS downloads this file, and GitHub's counter on it is the download count.
+      - name: Build the zip
+        run: |
+          cd custom_components/novafos_watts
+          zip -r "$GITHUB_WORKSPACE/novafos_watts.zip" . -x "*__pycache__*"
+
       - name: Create release
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -42,5 +48,5 @@ jobs:
             # Beta tags (v1.2.3b1) become pre-releases: HACS only offers those to opted-in users.
             flags=()
             if [[ "$TAG" =~ b[0-9]+$ ]]; then flags=(--prerelease --latest=false); fi
-            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
+            gh release create "$TAG" novafos_watts.zip --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
           fi

@@ -1,6 +1,9 @@
 {
   "name": "Novafos water (Watts On)",
   "render_readme": true,
+  "zip_release": true,
+  "filename": "novafos_watts.zip",
+  "hide_default_branch": true,
   "country": [
     "DK"
   ]
