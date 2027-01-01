@@ -5,7 +5,6 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -29,11 +28,7 @@ class RebuildHistoryButton(CoordinatorEntity[WattsCoordinator], ButtonEntity):
         super().__init__(coordinator)
         self._device_id = device_id
         self._attr_unique_id = f"{device_id}_rebuild_history"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device_id)},
-            name="Novafos water",
-            manufacturer="Novafos",
-        )
+        self._attr_device_info = coordinator.device_info(device_id)
 
     async def async_press(self) -> None:
         await self.coordinator.async_rebuild_history(self._device_id)

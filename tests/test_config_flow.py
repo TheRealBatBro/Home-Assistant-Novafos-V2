@@ -1,6 +1,8 @@
 """Exercise Watts sign-in with simulated token and meter responses."""
 import base64
 import hashlib
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -227,3 +229,22 @@ async def test_meter_step_errors(hass, session, status):
         assert result["reason"] == "login_expired"
     else:
         assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.parametrize(("status", "header", "low", "high"), [
+    (429, "7200", 7200, 7200),
+    (429, "1", 60, 60),
+    (429, "9999999", 86400, 86400),
+    (429, format_datetime(datetime.now(timezone.utc) + timedelta(hours=2), usegmt=True), 6000, 7200),
+    (429, "soon", None, None),
+    (429, None, None, None),
+    (503, "7200", None, None),
+])
+async def test_retry_after(session, status, header, low, high):
+    response = _response({}, status)
+    response.__aenter__.return_value.headers = {"Retry-After": header} if header else {}
+    session.get.return_value = response
+    with pytest.raises(WattsApiError) as exc:
+        await WattsApi(session, "test-refresh").async_user_id()
+    wait = exc.value.retry_after
+    assert wait is None if low is None else low <= wait <= high

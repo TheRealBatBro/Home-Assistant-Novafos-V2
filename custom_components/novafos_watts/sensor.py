@@ -15,7 +15,6 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfVolume
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -59,7 +58,8 @@ DESCRIPTIONS: tuple[WattsSensorDescription, ...] = (
     WattsSensorDescription(
         key="consumption",
         name="Consumption",
-        **_volume(state_class=SensorStateClass.TOTAL_INCREASING),
+        # Not total_increasing: Watts can lower an estimate, which is not a meter reset.
+        **_volume(state_class=SensorStateClass.TOTAL),
         value_fn=lambda s, c: s.consumption,
         attrs_fn=_history_attributes,
     ),
@@ -128,15 +128,18 @@ class WattsSensor(CoordinatorEntity[WattsCoordinator], SensorEntity):
         self.entity_description = description
         self._device_id = device_id
         self._attr_unique_id = f"{device_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device_id)},
-            name="Novafos water",
-            manufacturer="Novafos",
-        )
+        self._attr_device_info = coordinator.device_info(device_id)
 
     @property
     def _summary(self) -> Summary | None:
         return self.coordinator.data.get(self._device_id)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Marks a new total, such as after removing and adding the integration again."""
+        if self.entity_description.state_class != SensorStateClass.TOTAL:
+            return None
+        return self.coordinator.history_started(self._device_id)
 
     @property
     def native_value(self) -> float | datetime | None:

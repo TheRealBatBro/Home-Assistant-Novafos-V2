@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+- Fix two Watts accounts overwriting each other's water history. The account added first keeps `novafos_watts:water_consumption`, which is written again once. Other accounts get an ID ending in their meter ID. If you have more than one account, select the new statistic in the Energy dashboard and your graphs.
+- The consumption sensor no longer treats a lowered estimate from Watts as a meter reset.
+- Wait as long as Watts asks when it reports too many requests.
+- Extra meters on one account are now named "Novafos water 2", "Novafos water 3" and so on. Existing entity IDs do not change.
+- Removing the integration now also deletes its stored hourly data. The statistics in Home Assistant stay.
+
 ## 0.5.5
 - Stable release of 0.5.5b1–b3: sign in from the setup form, fixes for missing days (#2) and a "Rebuild history" button.
 - Releases now include a zip file, so HACS can count downloads.

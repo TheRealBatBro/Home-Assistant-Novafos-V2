@@ -5,6 +5,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import aiohttp
@@ -18,6 +19,27 @@ class WattsAuthError(Exception):
 
 class WattsApiError(Exception):
     """Any other failure talking to the backend."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after  # seconds Watts asked us to wait
+
+
+MAX_RETRY_AFTER = 24 * 3600
+
+
+def _retry_after(resp: aiohttp.ClientResponse) -> float | None:
+    """Seconds to wait after HTTP 429, given as a number or a date."""
+    value = resp.headers.get("Retry-After") if resp.status == 429 else None
+    if not value:
+        return None
+    try:
+        seconds = float(value) if value.strip().isdigit() else (
+            parsedate_to_datetime(value) - datetime.now(timezone.utc)
+        ).total_seconds()
+    except (TypeError, ValueError):
+        return None
+    return min(max(seconds, 60), MAX_RETRY_AFTER)
 
 
 async def _request_tokens(
@@ -33,7 +55,9 @@ async def _request_tokens(
             if resp.status in (400, 401):
                 raise WattsAuthError(f"Watts sign-in rejected (HTTP {resp.status})")
             if resp.status != 200:
-                raise WattsApiError(f"Watts token endpoint returned HTTP {resp.status}")
+                raise WattsApiError(
+                    f"Watts token endpoint returned HTTP {resp.status}", _retry_after(resp)
+                )
             body = await resp.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError):
         raise WattsApiError("Could not reach the Watts token endpoint") from None
@@ -129,7 +153,9 @@ class WattsApi:
                     if resp.status == 204:
                         return []
                     if resp.status >= 400:
-                        raise WattsApiError(f"Watts API returned HTTP {resp.status}")
+                        raise WattsApiError(
+                            f"Watts API returned HTTP {resp.status}", _retry_after(resp)
+                        )
                     return await resp.json(content_type=None)
             except (aiohttp.ClientError, TimeoutError):
                 raise WattsApiError("Could not reach the Watts API") from None

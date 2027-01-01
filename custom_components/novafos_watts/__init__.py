@@ -20,6 +20,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -61,10 +62,15 @@ START_KEYS = ("sd", "startDate", "start")
 VALUE_KEYS = ("vol", "volume", "value")
 # Raise to refetch the whole stored history once after an upgrade.
 FETCH_VERSION = 1
+BASE_STATISTIC_ID = f"{STATISTICS_SOURCE}:water_consumption"
 
 
 def _iso(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    return Store(hass, 1, f"{DOMAIN}_history_{entry.entry_id}")
 
 
 def _parse_item(item: dict[str, Any]) -> tuple[datetime, float] | None:
@@ -87,7 +93,7 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         self.entry = entry
         self.device_ids: list[str] = entry.data[CONF_DEVICE_IDS]
         self.factor = 0.001 if entry.data.get(CONF_UNIT) == UNIT_LITER else 1.0
-        self._store = Store(hass, 1, f"{DOMAIN}_history_{entry.entry_id}")
+        self._store = _store(hass, entry)
         self._state: dict[str, Any] | None = None
         self._rebuild: set[str] = set()  # devices whose history was asked to be rebuilt
 
@@ -100,9 +106,43 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
             async_get_clientsession(hass), entry.data[CONF_REFRESH_TOKEN], save_token
         )
 
+    def _device_state(self, device_id: str) -> dict[str, Any]:
+        return (self._state or {}).get(device_id, {})
+
     def statistic_id(self, device_id: str) -> str:
-        first = device_id == self.device_ids[0]
-        return f"{STATISTICS_SOURCE}:water_consumption" + ("" if first else f"_{statistic_suffix(device_id)}")
+        """The plain id goes to the first meter of the oldest Watts account.
+
+        Every other meter has its own id. A meter keeps that id when the oldest
+        account is removed later, so its history stays in one place.
+        """
+        own = f"{BASE_STATISTIC_ID}_{statistic_suffix(device_id)}"
+        if (
+            device_id != self.device_ids[0]
+            or self._device_state(device_id).get("statistic_id") == own
+        ):
+            return own
+        oldest = min(
+            self.hass.config_entries.async_entries(DOMAIN),
+            key=lambda e: (e.created_at, e.entry_id),
+            default=self.entry,
+        )
+        return BASE_STATISTIC_ID if oldest.entry_id == self.entry.entry_id else own
+
+    def device_info(self, device_id: str) -> DeviceInfo:
+        number = self.device_ids.index(device_id) + 1
+        return DeviceInfo(
+            identifiers={(DOMAIN, device_id)},
+            name="Novafos water" if number == 1 else f"Novafos water {number}",
+            manufacturer="Novafos",
+        )
+
+    def history_started(self, device_id: str) -> datetime | None:
+        """When this meter's total began; None for totals begun before 0.5.6.
+
+        Giving those a start time now would look like a meter reset.
+        """
+        since = self._device_state(device_id).get("since")
+        return parse_utc(since) if since else None
 
     async def async_rebuild_history(self, device_id: str) -> None:
         """Fetch the whole history again and rewrite all its statistics."""
@@ -119,13 +159,18 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         except WattsAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except WattsApiError as err:
-            raise UpdateFailed(str(err)) from err
+            failed = UpdateFailed(str(err))
+            # Set here because older versions don't take it as an argument.
+            failed.retry_after = err.retry_after
+            raise failed from err
         await self._store.async_save(self._state)
         return result
 
     async def _update_device(self, device_id: str) -> Summary:
         assert self._state is not None
-        dev = self._state.setdefault(device_id, {"hourly": {}, "imported": None})
+        dev = self._state.setdefault(
+            device_id, {"hourly": {}, "imported": None, "since": _iso(dt_util.utcnow())}
+        )
         hourly: dict[str, float] = dev["hourly"]
 
         # Every poll refetches the last 30 days, so gaps that Watts fills late and
@@ -193,6 +238,16 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
         if not summary.sums:
             return
         statistic_id = self.statistic_id(device_id)
+        if not dev.get("shared_id_checked"):
+            # Up to 0.5.5 every account wrote to the plain id. If that may have
+            # happened, empty it once and write this meter's hours again.
+            if (
+                dev.get("statistic_id") == statistic_id == BASE_STATISTIC_ID
+                and len(self.hass.config_entries.async_entries(DOMAIN)) > 1
+            ):
+                get_instance(self.hass).async_clear_statistics([statistic_id])
+                dev["imported"] = None
+            dev["shared_id_checked"] = True
         if dev.get("statistic_id") != statistic_id:
             # New id (0.5.0 moved off novafos_water:, which the older integration
             # owns): import the whole series, not just the overlap.
@@ -200,7 +255,8 @@ class WattsCoordinator(DataUpdateCoordinator[dict[str, Summary]]):
             dev["statistic_id"] = statistic_id
         metadata = StatisticMetaData(
             has_sum=True,
-            name="Novafos water consumption (Watts On)",
+            name="Novafos water consumption (Watts On)"
+            + ("" if statistic_id == BASE_STATISTIC_ID else f" {device_id}"),
             source=STATISTICS_SOURCE,
             statistic_id=statistic_id,
             unit_of_measurement=UnitOfVolume.CUBIC_METERS,
@@ -353,7 +409,7 @@ async def _async_check_energy_sources(hass: HomeAssistant) -> None:
         is_fixable=False,
         severity=ir.IssueSeverity.WARNING,
         translation_key="legacy_statistic_id",
-        translation_placeholders={"old": legacy, "new": f"{STATISTICS_SOURCE}:water_consumption"},
+        translation_placeholders={"old": legacy, "new": BASE_STATISTIC_ID},
     )
 
 
@@ -361,3 +417,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         hass.data[DOMAIN].pop(entry.entry_id)
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the stored hours; the statistics stay, as for any removed integration."""
+    await _store(hass, entry).async_remove()

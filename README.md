@@ -86,7 +86,7 @@ The device is called "Novafos water", so the entity ids come out as
 
 | Entity | Meaning |
 |---|---|
-| `sensor.novafos_water_consumption` | Cumulative total through the last imported hour (`total_increasing`). The hourly history behind it is the statistic `novafos_watts:water_consumption` ("Novafos water consumption (Watts On)"), ready for the Energy dashboard. |
+| `sensor.novafos_water_consumption` | Cumulative total through the last imported hour (`total`). The hourly history behind it is the statistic `novafos_watts:water_consumption` ("Novafos water consumption (Watts On)"), ready for the Energy dashboard. |
 | `sensor.novafos_water_last_full_day` | Consumption on the latest complete day (attribute `date`). |
 | `sensor.novafos_water_last_7_days` | The last 7 complete days. |
 | `sensor.novafos_water_this_month` / `sensor.novafos_water_this_year` | Month-to-date and year-to-date. |
@@ -99,6 +99,8 @@ There is also a **Rebuild history** button on the device.
 <summary>Attributes, statistics and upgrading from before 0.5.0</summary>
 
 The consumption sensor also carries two attributes for templates and cards (for example ApexCharts): `daily` (the last 30 local days, keyed by date) and `hourly` (the last 48 hours, keyed by local start time), both in m³. They are kept out of the recorder database, so they only ever show the current values.
+
+With more than one meter or Watts account, the first meter of the account added first uses `novafos_watts:water_consumption`. Each other meter has its own statistic, ending in its meter ID.
 
 The hour-by-hour history is imported only into that external statistic. Use it for the Energy dashboard and statistics graph cards. The sensor's own long-term statistics are compiled by the recorder from its state, so they start when the sensor was created and follow the data as it arrives (about a day late), not the hour it was used. Home Assistant has no way to backfill past *states* either.
 
@@ -157,6 +159,7 @@ removed, but look through it before you share it.
 
 | Version | What changed |
 |---|---|
+| **0.5.6** | Separate history for each Watts account, and smaller fixes |
 | **0.5.5** | Sign in from the setup form, fixes for missing days, **Rebuild history** button |
 | **0.5.2 – 0.5.4** | Added to HACS; no code changes |
 | **0.5.0 – 0.5.1** | Fixed negative statistics; history moved to `novafos_watts:water_consumption` |
